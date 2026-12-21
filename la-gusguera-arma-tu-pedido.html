@@ -232,6 +232,20 @@ main{flex:1;display:flex;flex-direction:column;max-width:560px;width:100%;margin
 .opt.ingCard img{width:118px;height:86px}
 .opt .status{display:inline-block;font-weight:900;font-size:13px;border-radius:999px;padding:5px 12px;margin-top:7px;background:#22365c;color:#cfe0ff}
 .opt.sel .status{background:var(--green);color:#06280f}
+/* Biónico: vaso compacto al elegir, para que frutas y cereales se vean sin buscar ni quedar tapados */
+body.bionicoPick #stageVisual{height:clamp(224px,30dvh,256px)}
+body.bionicoPick #vasoWrap{width:min(40vw,156px)}
+body.bionicoPick #stageToolbar{height:46px;padding-bottom:6px}
+.sheet h2.bigTitle{font-size:29px;line-height:1.08}
+.sheet p.pickIntro{font-size:15px;color:#dbe6f7}
+.sheet p.pickIntro b{color:var(--yel)}
+.opts.bigPick{grid-template-columns:1fr 1fr;gap:12px}
+.opt.bigCard{min-height:178px;padding:14px 8px 12px}
+.opt.bigCard img{width:134px;height:94px;max-width:100%}
+.opt.bigCard .n{font-size:19px}
+.opt.bigCard .p{font-size:15px;padding:4px 13px;margin-top:7px}
+.opt.bigCard .status{font-size:13.5px;padding:6px 12px;margin-top:8px}
+@media (max-width:360px){.opt.bigCard{min-height:166px}.opt.bigCard img{width:112px;height:82px}.opt.bigCard .n{font-size:17px}.sheet h2.bigTitle{font-size:26px}}
 #ingToast{position:absolute;left:50%;bottom:14px;transform:translate(-50%,16px);z-index:70;max-width:92%;background:rgba(6,14,28,.94);border:1px solid var(--orange);color:#fff;border-radius:999px;padding:10px 16px;font-weight:850;font-size:14px;text-align:center;opacity:0;pointer-events:none;transition:opacity .22s,transform .22s;box-shadow:0 12px 28px rgba(0,0,0,.55);line-height:1.3;width:max-content}
 #ingToast.show{opacity:1;transform:translate(-50%,0)}
 #ingToast b{color:var(--yel)}
@@ -488,7 +502,7 @@ function editOrder(i){
  if(cur&&!commitCur())return;
  if(!orders[i])return;
  editingIndex=i;restoreCur(orders[i]);
- go(2,false);
+ go(orders[i].item.id==='bionico'?1:2,false);
  showToast('Editando pedido '+(i+1)+' · '+orders[i].item.n);
 }
 function removeOrder(i){
@@ -571,11 +585,19 @@ function paintCuenta(){
 function paintSteps(){
  var counts=[0,0,0,0],nPed=allOrders().length;
  counts[0]=nPed;counts[3]=nPed;
+ var isB=!!(cur&&cur.item&&cur.item.id==='bionico');
+ var labels=isB?['Antojo','Frutas','Cereales','Pedir']:STEPN;
  if(cur&&cur.item){
-  counts[1]=1+(cur.sauce?1:0);
-  counts[2]=cur.ingredients.length+cur.extras.length;
+  if(isB){
+   var cat=ingCatalog(cur.item,null);
+   counts[1]=cat.filter(function(g){return g.kind==='fruit'&&cur.ingredients.indexOf(g.id)>-1}).length;
+   counts[2]=cat.filter(function(g){return g.kind==='top'&&cur.ingredients.indexOf(g.id)>-1}).length;
+  }else{
+   counts[1]=1+(cur.sauce?1:0);
+   counts[2]=cur.ingredients.length+cur.extras.length;
+  }
  }
- $('steps').innerHTML=STEPN.map(function(n,i){
+ $('steps').innerHTML=labels.map(function(n,i){
   return '<div class="'+(i===step?'on':i<step?'done':'')+'"><i></i>'+n+(counts[i]?'<span class="cnt" aria-label="'+counts[i]+' elegidos">'+counts[i]+'</span>':'')+'</div>';
  }).join('');
 }
@@ -1162,22 +1184,76 @@ function locationCard(){
   '<div class="locText"><b>Ubicación y horario</b><span>'+LOCAL.horario+'</span><span>Abre la ubicación exacta en Google Maps.</span></div>'+
   '<a class="mapsBtn" href="'+LOCAL.mapsUrl+'" target="_blank" rel="noopener">Cómo llegar</a></div>';
 }
+function bigCard(g){
+ var on=cur.ingredients.indexOf(g.id)>-1;
+ var price=g.p?'+'+money(g.p):money(0)+' incluida';
+ return '<button type="button" class="opt bigCard'+(on?' sel':'')+'" data-id="'+g.id+'" data-kind="ing" aria-pressed="'+on+'">'+
+  '<span class="check" aria-hidden="true">✓</span><img src="'+srcOf(g.img)+'" alt="'+g.n+'" decoding="async">'+
+  '<span class="n">'+g.n+'</span><span class="p'+(g.p?'':' free')+'">'+price+'</span><br>'+
+  '<span class="status">'+(on?'✓ En tu vaso · toca para quitar':'＋ Agregar al vaso')+'</span></button>';
+}
+function toggleBionicoIng(id,cat){
+ var g=cat.filter(function(x){return x.id===id})[0];
+ var i=cur.ingredients.indexOf(id),added=i<0;
+ if(i>-1){
+  cur.ingredients.splice(i,1);
+  if(cur.sauce&&cur.sauce.id===id){cur.sauce=null;cur.coronaId=null}
+ }else{
+  cur.ingredients.push(id);
+  if(!cur.sauce){var tp=TOPS.filter(function(x){return x.id===id})[0];if(tp){cur.sauce=tp;cur.coronaId=id}}
+ }
+ paintTotal();syncIngredients(id,false);render();
+ showToast(added
+  ?'＋ <b>'+g.n+'</b> cayendo pieza por pieza al vaso'+(g.p?' · +'+money(g.p):' · $0')+' · Total <b>'+money(grand())+'</b>'
+  :'− '+g.n+' saliendo pieza por pieza'+(g.p?' · −'+money(g.p):' · $0')+' · Total <b>'+money(grand())+'</b>');
+}
 function render(){
+ document.body.classList.toggle('bionicoPick',!!(cur&&cur.item&&cur.item.id==='bionico'&&(step===1||step===2)));
  if(step===0){
   sheet('<h2>1 · Elige tu antojo</h2><p>Toca uno: cae pieza por pieza y su precio entra a la cuenta. Puedes agregar varios antojos y se van sumando.</p>'+
    (orders.length?'<div class="orderBanner">Ya llevas <b>'+orders.length+(orders.length===1?' pedido':' pedidos')+' · '+money(orders.reduce(function(t,o){return t+o.total},0))+'</b> en tu cuenta. Este antojo se suma a ese total.</div>':'')+
    '<div class="opts">'+
-   ITEMS.map(function(it){return optBtn(it,cur&&cur.item===it,'desde '+money(it.sizes[0].p),false,null,'item')}).join('')+'</div>'+
+   ITEMS.map(function(it){return optBtn(it,cur&&cur.item===it,'desde '+money(it.sizes[0].p),false,it.id==='bionico'?'elige tus frutas y cereales':'','item')}).join('')+'</div>'+
    nav(null,cur&&cur.item?'Siguiente · '+money(grand()):'Elige un antojo',!!(cur&&cur.item)));
   bindOpts('item',function(id){
    var it=ITEMS.filter(function(x){return x.id===id})[0];
-   if(!cur||cur.item!==it){
-    cur=newCur(it);warmForItem(it);
+   var isNew=!cur||cur.item!==it;
+   if(isNew){cur=newCur(it);warmForItem(it)}
+   if(it.id==='bionico'){
+    /* Directo a las frutas: nada de buscarlas en pasos escondidos */
+    go(1,false,isNew?'all':null);
+    showToast('Biónico · vaso vacío: toca una fruta y mírala caer');
+    return;
+   }
+   if(isNew){
     paintTotal();stageFor(true,'all');render();
-    showToast(it.id==='bionico'?'Biónico · vaso vacío: elige fruta por fruta':'<b>'+it.n+'</b> · '+money(it.sizes[0].p)+' · Total <b>'+money(grand())+'</b>');
+    showToast('<b>'+it.n+'</b> · '+money(it.sizes[0].p)+' · Total <b>'+money(grand())+'</b>');
    }
   });
   bindNav(null,function(){go(1,false)});
+ }else if(step===1&&cur.item.id==='bionico'){
+  /* Paso grande y claro: las 5 frutas al frente, sin buscarlas */
+  var catF=ingCatalog(cur.item,null);
+  var frutas=catF.filter(function(g){return g.kind==='fruit'});
+  var nF=frutas.filter(function(g){return cur.ingredients.indexOf(g.id)>-1}).length;
+  sheet('<h2 class="bigTitle">2 · Elige tus frutas</h2>'+
+   '<p class="pickIntro">'+(nF?'<b>Toca otra fruta</b> para agregarla, o toca una elegida para quitarla.':'El vaso está vacío. <b>Toca una fruta</b> y mírala caer pieza por pieza al vaso.')+' Puedes agregar las 5. <b>'+nF+' de 5 en tu vaso.</b></p>'+
+   '<div class="opts bigPick">'+frutas.map(bigCard).join('')+'</div>'+
+   '<div class="groupLabel">Tamaño del vaso <span>chico o grande</span></div><div class="sizeOpts">'+
+   cur.item.sizes.map(function(s,i){
+    return '<button type="button" class="sizeOpt'+(cur.size===s?' sel':'')+'" data-size="'+i+'" aria-pressed="'+(cur.size===s)+'"><span class="check" aria-hidden="true">✓</span><b>'+s.n+'</b><span>'+money(s.p)+'</span><small>'+(cur.size===s?'✓ Elegido':'toca para cambiar')+'</small></button>';
+   }).join('')+'</div>'+
+   nav('← Antojo','Ahora tus cereales → · '+money(grand()),true));
+  bindOpts('ing',function(id){toggleBionicoIng(id,catF)});
+  document.querySelectorAll('.sizeOpt').forEach(function(b){
+   b.onclick=function(){
+    var next=cur.item.sizes[+b.dataset.size];
+    if(cur.size===next)return;
+    cur.size=next;paintTotal();stageFor(false);render();
+    showToast('<b>Biónico '+next.n.toLowerCase()+'</b> · '+money(next.p)+' · Total <b>'+money(grand())+'</b>');
+   };
+  });
+  bindNav(function(){go(0,false)},function(){go(2,false)});
  }else if(step===1){
   var isB=cur.item.id==='bionico',list=isB?TOPS:SAUCES,base=cur.item.sizes[0].p;
   sheet('<h2>2 · Tamaño y '+(isB?'corona':'salsa')+'</h2><p>'+(isB?'Elige chico o grande. La corona es opcional y la eliges tú: cae topping por topping. En el siguiente paso agregas cada fruta, una por una; el vaso empieza vacío.':'Elige chica o grande: las piezas caen o salen una por una hasta completar la cantidad. Toca una salsa y mira cómo baña cada pieza del plato.')+'</p>'+
@@ -1224,6 +1300,20 @@ function render(){
    }
   });
   bindNav(function(){go(0,false)},function(){go(2,false)});
+ }else if(step===2&&cur.item.id==='bionico'){
+  /* Paso grande y claro: los 6 cereales y toppings al frente, uno por uno */
+  var catC=ingCatalog(cur.item,null);
+  var cereales=catC.filter(function(g){return g.kind==='top'});
+  var nC=cereales.filter(function(g){return cur.ingredients.indexOf(g.id)>-1}).length;
+  var vacioC=bionicoVacio();
+  sheet('<h2 class="bigTitle">3 · Elige tus cereales</h2>'+
+   '<p class="pickIntro"><b>Toca un cereal</b> y míralo caer pieza por pieza sobre tu fruta. Puedes agregar varios. <b>'+nC+' en tu vaso.</b></p>'+
+   '<div class="opts bigPick">'+cereales.map(bigCard).join('')+'</div>'+
+   nav('← Frutas',vacioC?'Elige al menos una fruta o cereal':'Revisar y pedir · '+money(grand()),!vacioC)+
+   '<button type="button" class="addAnother" id="addAnotherBtn"'+(vacioC?' disabled':'')+'>＋ Agregar este pedido y armar otro antojo</button>');
+  bindOpts('ing',function(id){toggleBionicoIng(id,catC)});
+  bindNav(function(){go(1,false)},function(){go(3,false)});
+  $('addAnotherBtn').onclick=addAnother;
  }else if(step===2){
   var cat=ingCatalog(cur.item,cur.sauce),isB2=cur.item.id==='bionico';
   var extras=isB2?[]:EXTRAS;
@@ -1291,10 +1381,10 @@ function render(){
    '<div class="grand"><span>TOTAL · '+list.length+(list.length===1?' PEDIDO':' PEDIDOS')+'</span><b>'+money(tot)+'</b></div>'+
    '<button type="button" class="addAnother" id="addAnotherBtn">＋ Agregar otro antojo · se suma a la cuenta</button>'+
    '<div class="row"><button type="button" class="cta wa" id="waBtn">Pedir por WhatsApp · '+money(tot)+'</button></div>'+
-   '<div class="secondaryRow"><button type="button" id="changeBtn">← Cambiar ingredientes</button><button type="button" id="restartBtn">Vaciar la orden</button></div>'+
+   '<div class="secondaryRow"><button type="button" id="changeBtn">← '+(cur&&cur.item.id==='bionico'?'Cambiar frutas y cereales':'Cambiar ingredientes')+'</button><button type="button" id="restartBtn">Vaciar la orden</button></div>'+
    locationCard());
   $('addAnotherBtn').onclick=addAnother;
-  $('changeBtn').onclick=function(){go(2,false)};
+  $('changeBtn').onclick=function(){go(cur&&cur.item.id==='bionico'?1:2,false)};
   $('restartBtn').onclick=function(){orders=[];cur=null;editingIndex=null;go(0,false);showToast('Orden vaciada · Total <b>$0</b>')};
   $('waBtn').onclick=function(){
    var parts=list.map(function(o,i){
